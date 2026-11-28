@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import hdfcLogo from './assets/HPMC_Logo.jpg';
 import {
   AlertTriangle,
   CalendarRange,
@@ -239,6 +240,19 @@ export function App() {
       // Ignore
     }
   }, [hasLocalEdits]);
+
+  // Dynamic browser tab title reflecting active view context
+  useEffect(() => {
+    if (presentationMode) {
+      document.title = 'HDFC Pension — Presentation Mode';
+    } else if (sheetMode === 'bsg') {
+      document.title = 'HDFC Pension — Weekly Tracker (BSG)';
+    } else if (sheetMode === 'product') {
+      document.title = 'HDFC Pension — Weekly Tracker (Product)';
+    } else {
+      document.title = 'HDFC Pension — Weekly Delivery Tracker';
+    }
+  }, [presentationMode, sheetMode]);
 
   const syncFromPublishedJson = useCallback(async (silent = false) => {
     const res = await fetch('./data/tracker-data.json', { cache: 'no-store' });
@@ -724,58 +738,112 @@ export function App() {
     (dateTo ? 1 : 0) +
     (searchQuery.trim() ? 1 : 0);
 
+  const formatDdMmmYyyy = (isoOrDate: string | null) => {
+    const dt = isoOrDate ? new Date(isoOrDate) : new Date('2026-11-28T00:00:00Z');
+    const valid = Number.isNaN(dt.getTime()) ? new Date('2026-11-28T00:00:00Z') : dt;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${String(valid.getDate()).padStart(2, '0')}-${months[valid.getMonth()]}-${valid.getFullYear()}`;
+  };
+
+  const handleResetToAllInitiatives = () => {
+    setSheetMode('unified');
+    setViewMode('table');
+    clearAllFilters();
+  };
+
+  const formattedLastUpdated = formatDdMmmYyyy(lastPublishedAt);
+  const activeScopeLabel =
+    sheetMode === 'unified'
+      ? 'Unified View (All Initiatives)'
+      : sheetMode === 'product'
+      ? sheetNames.product
+      : sheetNames.bsg;
+
   return (
     <div className="min-h-screen bg-slate-50 pb-16 text-slate-900 transition-colors duration-150 dark:bg-slate-950 dark:text-slate-100">
       {/* Top Executive Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-xs">
-              <LayoutList className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-base font-bold tracking-tight text-slate-900 sm:text-lg dark:text-white">
-                  Portfolio &amp; Weekly Delivery Tracker
-                </h1>
-                <span
-                  title="All spreadsheet parsing and storage stay 100% inside your browser"
-                  className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 sm:inline-flex dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+      <header
+        className={`sticky top-0 z-30 border-b border-slate-200 bg-white no-print dark:border-slate-800 dark:bg-slate-900 ${
+          presentationMode ? 'min-h-[52px]' : 'min-h-16'
+        }`}
+      >
+        <div
+          className={`mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 sm:px-6 ${
+            presentationMode ? 'py-1.5' : 'py-2.5'
+          }`}
+        >
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={handleResetToAllInitiatives}
+              title="Reset filters and show All Initiatives"
+              className="flex cursor-pointer items-center px-3 focus:outline-hidden dark:rounded-md dark:bg-white dark:px-2.5 dark:py-1"
+            >
+              <img
+                src={hdfcLogo}
+                alt="HDFC Pension Logo"
+                className={`w-auto object-contain ${
+                  presentationMode ? 'h-7 sm:h-8' : 'h-7 sm:h-9 lg:h-10'
+                }`}
+              />
+            </button>
+
+            <div className="mx-2 h-7 w-px bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
+
+            <div className="pl-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1
+                  className={`font-semibold tracking-tight text-slate-900 dark:text-white ${
+                    presentationMode ? 'text-sm sm:text-base' : 'text-sm sm:text-base lg:text-[17px]'
+                  }`}
                 >
-                  <Lock className="h-2.5 w-2.5" /> Offline · Client-Only
-                </span>
+                  Weekly Delivery Tracker Dashboard
+                </h1>
+                {!presentationMode && (
+                  <span
+                    title="All spreadsheet parsing and storage stay 100% inside your browser"
+                    className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 md:inline-flex dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  >
+                    <Lock className="h-2.5 w-2.5" /> Offline · Client-Only
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {sheetNames.product} + {sheetNames.bsg}
-              </p>
+              {!presentationMode && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="rounded bg-slate-100 px-1.5 py-0 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                    Internal &amp; Confidential
+                  </span>
+                  <span>Data Last Updated: {formattedLastUpdated}</span>
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 no-print">
-            {/* Dark Mode Toggle Button */}
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {darkMode ? (
-                <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">Light</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="h-3.5 w-3.5 text-slate-600" />
-                  <span className="hidden sm:inline">Dark</span>
-                </>
-              )}
-            </button>
-
-            {/* Local Workbook Import & Data Update Mode */}
             {!presentationMode && (
               <>
+                {/* Dark Mode Toggle Button */}
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((d) => !d)}
+                  aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                  title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  {darkMode ? (
+                    <>
+                      <Sun className="h-3.5 w-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">Light</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="h-3.5 w-3.5 text-slate-600" />
+                      <span className="hidden sm:inline">Dark</span>
+                    </>
+                  )}
+                </button>
+
+                {/* Local Workbook Import & Data Update Mode */}
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -807,65 +875,65 @@ export function App() {
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                 </button>
-              </>
-            )}
 
-            {/* Export Menu */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setExportMenuOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                Export Visible
-              </button>
-              {exportMenuOpen && (
-                <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                {/* Export Menu */}
+                <div className="relative">
                   <button
                     type="button"
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      window.print();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Printer className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                    PDF Executive Snapshot
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      exportVisibleInitiativesToXlsx(
-                        filteredVisibleItems,
-                        'portfolio-weekly-tracker.xlsx',
-                        sheetNames
-                      );
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Filtered Excel (.xlsx)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      exportVisibleInitiativesToCsv(
-                        filteredVisibleItems,
-                        'portfolio-weekly-tracker.csv',
-                        sheetNames
-                      );
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                    onClick={() => setExportMenuOpen((o) => !o)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                   >
                     <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                    Filtered CSV (.csv)
+                    Export Visible
                   </button>
+                  {exportMenuOpen && (
+                    <div className="absolute right-0 z-40 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          window.print();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Printer className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                        PDF Executive Snapshot
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          exportVisibleInitiativesToXlsx(
+                            filteredVisibleItems,
+                            'portfolio-weekly-tracker.xlsx',
+                            sheetNames
+                          );
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        Filtered Excel (.xlsx)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          exportVisibleInitiativesToCsv(
+                            filteredVisibleItems,
+                            'portfolio-weekly-tracker.csv',
+                            sheetNames
+                          );
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                        Filtered CSV (.csv)
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
 
             {/* Presentation / Executive Mode Toggle */}
             <button
@@ -885,6 +953,24 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-[1600px] space-y-4 px-4 py-4 sm:px-6">
+        {/* PDF Executive Snapshot Print Header */}
+        <div className="hidden print-only border-b border-slate-300 pb-3">
+          <div className="flex items-center justify-between gap-4">
+            <img
+              src={hdfcLogo}
+              alt="HDFC Pension Logo"
+              className="h-8 w-auto object-contain"
+            />
+            <div className="text-right">
+              <div className="text-sm font-bold text-slate-900">
+                Weekly Delivery Tracker Dashboard
+              </div>
+              <div className="text-xs text-slate-600">
+                Scope: {activeScopeLabel} · Generated: {formatDdMmmYyyy(new Date().toISOString())}
+              </div>
+            </div>
+          </div>
+        </div>
         {importNotice && (
           <div className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-medium text-indigo-900 no-print dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200">
             <span>{importNotice}</span>
@@ -1306,6 +1392,11 @@ export function App() {
             sheetNames={sheetNames}
           />
         )}
+
+        {/* PDF Executive Snapshot Print Footer */}
+        <div className="hidden print-only border-t border-slate-300 pt-2 text-center text-[11px] text-slate-500">
+          HDFC Pension — Internal &amp; Confidential | Generated Locally
+        </div>
       </main>
 
       {/* Bottom Sticky Status & Hidden Items Counter Dock */}
