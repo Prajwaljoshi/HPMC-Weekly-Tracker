@@ -779,13 +779,23 @@ export function App() {
               title="Reset filters and show All Initiatives"
               className="flex cursor-pointer items-center px-3 focus:outline-hidden dark:rounded-md dark:bg-white dark:px-2.5 dark:py-1"
             >
-              <img
-                src={hdfcLogo}
-                alt="HDFC Pension Logo"
-                className={`w-auto object-contain ${
-                  presentationMode ? 'h-7 sm:h-8' : 'h-7 sm:h-9 lg:h-10'
+              <span
+                className={`flex items-center justify-center overflow-hidden bg-white ${
+                  presentationMode
+                    ? 'h-8 w-[104px]'
+                    : 'h-8 w-[104px] sm:h-10 sm:w-[132px]'
                 }`}
-              />
+              >
+                <img
+                  src={hdfcLogo}
+                  alt="HDFC Pension Logo"
+                  className={`max-w-none shrink-0 ${
+                    presentationMode
+                      ? 'h-[112px] w-[112px]'
+                      : 'h-[112px] w-[112px] sm:h-[144px] sm:w-[144px]'
+                  }`}
+                />
+              </span>
             </button>
 
             <div className="mx-2 h-7 w-px bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
@@ -956,11 +966,13 @@ export function App() {
         {/* PDF Executive Snapshot Print Header */}
         <div className="hidden print-only border-b border-slate-300 pb-3">
           <div className="flex items-center justify-between gap-4">
-            <img
-              src={hdfcLogo}
-              alt="HDFC Pension Logo"
-              className="h-8 w-auto object-contain"
-            />
+            <span className="flex h-9 w-[120px] items-center justify-center overflow-hidden bg-white">
+              <img
+                src={hdfcLogo}
+                alt="HDFC Pension Logo"
+                className="h-[126px] w-[126px] max-w-none shrink-0"
+              />
+            </span>
             <div className="text-right">
               <div className="text-sm font-bold text-slate-900">
                 Weekly Delivery Tracker Dashboard
