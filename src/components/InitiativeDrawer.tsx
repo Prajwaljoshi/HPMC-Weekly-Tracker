@@ -8,8 +8,10 @@ import {
   FileText,
   History,
   Pencil,
+  Plus,
   RotateCcw,
   Save,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -46,6 +48,7 @@ interface InitiativeDrawerProps {
         | 'nextMilestoneDateRaw'
         | 'blockerRaw'
         | 'callNotes'
+        | 'remarksRaw'
       >
     > & { newRemarkLine?: string }
   ) => void;
@@ -74,6 +77,9 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
   const [blockerDraft, setBlockerDraft] = useState('');
   const [callNotesDraft, setCallNotesDraft] = useState('');
   const [newRemarkDraft, setNewRemarkDraft] = useState('');
+  const [editingRemarkId, setEditingRemarkId] = useState<string | null>(null);
+  const [remarkDateDraft, setRemarkDateDraft] = useState('');
+  const [remarkTextDraft, setRemarkTextDraft] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
@@ -89,6 +95,7 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
       setBlockerDraft(item.blockerRaw);
       setCallNotesDraft(item.callNotes);
       setNewRemarkDraft('');
+      setEditingRemarkId(null);
       setSavedNotice(false);
     }
   }, [item]);
@@ -98,6 +105,58 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
   const statusStyle = getStatusStyles(item.status);
   const stageStyle = getStageStyles(item.currentStage);
   const sheetStyle = getSheetTagStyles(item.sheet, sheetNames);
+
+  const serializeRemarks = (
+    entries: Array<{ dateLabel: string; text: string; isUndated: boolean }>
+  ) =>
+    entries
+      .map((e) => {
+        const d = e.dateLabel.trim();
+        const t = e.text.trim();
+        if (!e.isUndated && d && d.toLowerCase() !== 'note') {
+          return `${d}: ${t}`;
+        }
+        return t;
+      })
+      .filter(Boolean)
+      .join('\n');
+
+  const handleAddSingleRemark = () => {
+    const trimmed = newRemarkDraft.trim();
+    if (!trimmed) return;
+    onUpdateAnnotations(item.id, { newRemarkLine: trimmed });
+    setNewRemarkDraft('');
+  };
+
+  const handleStartEditRemark = (entry: { id: string; dateLabel: string; text: string }) => {
+    setEditingRemarkId(entry.id);
+    setRemarkDateDraft(entry.dateLabel);
+    setRemarkTextDraft(entry.text);
+  };
+
+  const handleSaveEditedRemark = (entryId: string) => {
+    const nextList = item.remarksList.map((entry) => {
+      if (entry.id !== entryId) return entry;
+      const cleanDate = remarkDateDraft.trim();
+      const isUndated = !cleanDate || cleanDate.toLowerCase() === 'note';
+      return {
+        ...entry,
+        dateLabel: isUndated ? 'Note' : cleanDate,
+        text: remarkTextDraft.trim(),
+        isUndated,
+      };
+    });
+    onUpdateAnnotations(item.id, { remarksRaw: serializeRemarks(nextList) });
+    setEditingRemarkId(null);
+  };
+
+  const handleDeleteRemark = (entryId: string) => {
+    const nextList = item.remarksList.filter((entry) => entry.id !== entryId);
+    onUpdateAnnotations(item.id, { remarksRaw: serializeRemarks(nextList) });
+    if (editingRemarkId === entryId) {
+      setEditingRemarkId(null);
+    }
+  };
 
   const handleSave = () => {
     onUpdateAnnotations(item.id, {
@@ -605,9 +664,23 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                   type="text"
                   value={newRemarkDraft}
                   onChange={(e) => setNewRemarkDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSingleRemark();
+                    }
+                  }}
                   placeholder="Add dated weekly update (e.g., 28 Nov: UAT sign-off completed)..."
                   className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 />
+                <button
+                  type="button"
+                  onClick={handleAddSingleRemark}
+                  disabled={!newRemarkDraft.trim()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </button>
               </div>
             )}
 
@@ -617,34 +690,104 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
               </p>
             ) : (
               <ol className="relative ml-2.5 space-y-4 border-l-2 border-slate-200 pl-5 dark:border-slate-700">
-                {item.remarksList.map((entry, idx) => (
-                  <li key={entry.id} className="relative">
-                    <span
-                      className={`absolute -left-[27px] top-1 flex h-3 w-3 items-center justify-center rounded-full ring-4 ring-white dark:ring-slate-900 ${
-                        idx === 0 ? 'bg-indigo-600 dark:bg-indigo-400' : 'bg-slate-300 dark:bg-slate-600'
-                      }`}
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
+                {item.remarksList.map((entry, idx) => {
+                  const isEditingThis = editingRemarkId === entry.id;
+                  return (
+                    <li key={entry.id} className="group/item relative">
                       <span
-                        className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                        className={`absolute -left-[27px] top-1 flex h-3 w-3 items-center justify-center rounded-full ring-4 ring-white dark:ring-slate-900 ${
                           idx === 0
-                            ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300'
-                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            ? 'bg-indigo-600 dark:bg-indigo-400'
+                            : 'bg-slate-300 dark:bg-slate-600'
                         }`}
-                      >
-                        {entry.dateLabel}
-                      </span>
-                      {idx === 0 && (
-                        <span className="text-[10px] font-semibold tracking-wide text-indigo-600 uppercase dark:text-indigo-400">
-                          Latest
-                        </span>
+                      />
+                      {isEditingThis && !presentationMode ? (
+                        <div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/40 p-2.5 dark:border-indigo-800 dark:bg-indigo-950/30">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={remarkDateDraft}
+                              onChange={(e) => setRemarkDateDraft(e.target.value)}
+                              placeholder="28 Nov or Note"
+                              aria-label="Remark date"
+                              className="w-28 rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                            />
+                            <div className="ml-auto flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditedRemark(entry.id)}
+                                title="Save remark"
+                                className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                              >
+                                <Check className="h-3 w-3" /> Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingRemarkId(null)}
+                                title="Cancel"
+                                className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={remarkTextDraft}
+                            onChange={(e) => setRemarkTextDraft(e.target.value)}
+                            aria-label="Remark text"
+                            className="w-full rounded border border-slate-200 bg-white p-2 text-xs text-slate-800 focus:border-indigo-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                  idx === 0
+                                    ? 'bg-indigo-50 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300'
+                                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                }`}
+                              >
+                                {entry.dateLabel}
+                              </span>
+                              {idx === 0 && (
+                                <span className="text-[10px] font-semibold tracking-wide text-indigo-600 uppercase dark:text-indigo-400">
+                                  Latest
+                                </span>
+                              )}
+                            </div>
+
+                            {!presentationMode && (
+                              <div className="flex items-center gap-1 opacity-70 transition-opacity group-hover/item:opacity-100">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditRemark(entry)}
+                                  title="Edit remark"
+                                  className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRemark(entry.id)}
+                                  title="Delete remark"
+                                  className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
+                            {entry.text}
+                          </p>
+                        </>
                       )}
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                      {entry.text}
-                    </p>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ol>
             )}
           </div>

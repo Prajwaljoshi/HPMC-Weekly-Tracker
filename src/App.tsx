@@ -636,15 +636,17 @@ export function App() {
         | 'nextMilestoneDateRaw'
         | 'blockerRaw'
         | 'callNotes'
+        | 'remarksRaw'
       >
     > & { newRemarkLine?: string }
   ) => {
     setRawInitiatives((prev) =>
       prev.map((row) => {
         if (row.id !== id) return row;
+        const baseRemarks = patch.remarksRaw !== undefined ? patch.remarksRaw : row.remarksRaw;
         const updatedRemarks = patch.newRemarkLine
-          ? [patch.newRemarkLine, row.remarksRaw].filter(Boolean).join('\n')
-          : row.remarksRaw;
+          ? [patch.newRemarkLine, baseRemarks].filter(Boolean).join('\n')
+          : baseRemarks;
         return {
           ...row,
           currentStage: patch.currentStage !== undefined ? patch.currentStage : row.currentStage,
