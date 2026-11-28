@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-28T10:20:00Z",
+  "updatedAt": "2026-11-28T17:16:54.234Z",
   "sheetNames": {
-    "product": "Product & Engineering Tracker",
-    "bsg": "Business Solutions / BSG Tracker"
+    "product": "Tech_Initiatives",
+    "bsg": "CR's"
   },
   "initiatives": [
     {
