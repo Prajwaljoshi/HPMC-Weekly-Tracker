@@ -12,7 +12,6 @@ import {
   Filter,
   GanttChart,
   LayoutList,
-  Lock,
   MonitorPlay,
   Moon,
   Pencil,
@@ -67,7 +66,10 @@ const STORAGE_KEYS = {
   hiddenSummary: 'hpmc_tracker_hidden_summary_v1',
   publishedAt: 'hpmc_tracker_published_at_v1',
   localDirty: 'hpmc_tracker_local_dirty_v1',
+  dashboardTitle: 'hpmc_tracker_dashboard_title_v1',
 };
+
+const DEFAULT_DASHBOARD_TITLE = 'Weekly Delivery Tracker Dashboard';
 
 const REFERENCE_ISO = '2026-11-28';
 
@@ -115,6 +117,27 @@ export function App() {
 
   const [editingSheet, setEditingSheet] = useState<SheetSource | null>(null);
   const [sheetNameDraft, setSheetNameDraft] = useState('');
+
+  // Editable dashboard title
+  const [dashboardTitle, setDashboardTitle] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.dashboardTitle);
+      if (saved && saved.trim()) return saved;
+    } catch {
+      // Ignore
+    }
+    return DEFAULT_DASHBOARD_TITLE;
+  });
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.dashboardTitle, dashboardTitle);
+    } catch {
+      // Ignore
+    }
+  }, [dashboardTitle]);
 
   useEffect(() => {
     try {
@@ -244,15 +267,15 @@ export function App() {
   // Dynamic browser tab title reflecting active view context
   useEffect(() => {
     if (presentationMode) {
-      document.title = 'HDFC Pension — Presentation Mode';
+      document.title = `HDFC Pension — Presentation Mode`;
     } else if (sheetMode === 'bsg') {
-      document.title = 'HDFC Pension — Weekly Tracker (BSG)';
+      document.title = `HDFC Pension — ${dashboardTitle} (BSG)`;
     } else if (sheetMode === 'product') {
-      document.title = 'HDFC Pension — Weekly Tracker (Product)';
+      document.title = `HDFC Pension — ${dashboardTitle} (Product)`;
     } else {
-      document.title = 'HDFC Pension — Weekly Delivery Tracker';
+      document.title = `HDFC Pension — ${dashboardTitle}`;
     }
-  }, [presentationMode, sheetMode]);
+  }, [presentationMode, sheetMode, dashboardTitle]);
 
   const syncFromPublishedJson = useCallback(async (silent = false) => {
     const res = await fetch('./data/tracker-data.json', { cache: 'no-store' });
@@ -802,27 +825,81 @@ export function App() {
 
             <div className="pl-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1
-                  className={`font-semibold tracking-tight text-slate-900 dark:text-white ${
-                    presentationMode ? 'text-sm sm:text-base' : 'text-sm sm:text-base lg:text-[17px]'
-                  }`}
-                >
-                  Weekly Delivery Tracker Dashboard
-                </h1>
-                {!presentationMode && (
-                  <span
-                    title="All spreadsheet parsing and storage stay 100% inside your browser"
-                    className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 md:inline-flex dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  >
-                    <Lock className="h-2.5 w-2.5" /> Offline · Client-Only
-                  </span>
+                {editingTitle && !presentationMode ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const trimmed = titleDraft.trim();
+                          if (trimmed) setDashboardTitle(trimmed);
+                          setEditingTitle(false);
+                        }
+                        if (e.key === 'Escape') setEditingTitle(false);
+                      }}
+                      autoFocus
+                      aria-label="Dashboard Title"
+                      className="min-w-[260px] rounded-md border border-indigo-300 bg-white px-2 py-0.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-hidden sm:text-base dark:border-indigo-700 dark:bg-slate-800 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const trimmed = titleDraft.trim();
+                        if (trimmed) setDashboardTitle(trimmed);
+                        setEditingTitle(false);
+                      }}
+                      title="Save title"
+                      className="rounded p-1 text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950"
+                    >
+                      <Check className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingTitle(false)}
+                      title="Cancel"
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="group flex items-center gap-1.5">
+                    <h1
+                      onClick={() => {
+                        if (!presentationMode) {
+                          setTitleDraft(dashboardTitle);
+                          setEditingTitle(true);
+                        }
+                      }}
+                      title={presentationMode ? undefined : 'Click to edit dashboard title'}
+                      className={`font-semibold tracking-tight text-slate-900 dark:text-white ${
+                        presentationMode
+                          ? 'text-sm sm:text-base'
+                          : 'cursor-pointer text-sm sm:text-base lg:text-[17px]'
+                      }`}
+                    >
+                      {dashboardTitle}
+                    </h1>
+                    {!presentationMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTitleDraft(dashboardTitle);
+                          setEditingTitle(true);
+                        }}
+                        title="Edit dashboard title"
+                        className="rounded p-1 text-slate-400 opacity-60 transition-opacity group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               {!presentationMode && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="rounded bg-slate-100 px-1.5 py-0 font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                    Internal &amp; Confidential
-                  </span>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                   <span>Data Last Updated: {formattedLastUpdated}</span>
                 </div>
               )}
@@ -975,7 +1052,7 @@ export function App() {
             </span>
             <div className="text-right">
               <div className="text-sm font-bold text-slate-900">
-                Weekly Delivery Tracker Dashboard
+                {dashboardTitle}
               </div>
               <div className="text-xs text-slate-600">
                 Scope: {activeScopeLabel} · Generated: {formatDdMmmYyyy(new Date().toISOString())}
