@@ -20,12 +20,14 @@ import {
   Search,
   ShieldAlert,
   Sun,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { AnalyticsHeader } from './components/AnalyticsHeader';
 import { BlockerBoardView } from './components/BlockerBoardView';
 import { ColumnCustomizer } from './components/ColumnCustomizer';
+import { ConfirmDialog } from './components/ConfirmDialog';
 import { DataUpdateModal } from './components/DataUpdateModal';
 import { HiddenItemsModal } from './components/HiddenItemsModal';
 import { InitiativeDrawer } from './components/InitiativeDrawer';
@@ -33,8 +35,10 @@ import { TimelineGanttView } from './components/TimelineGanttView';
 import { TrackerTable } from './components/TrackerTable';
 import { SEED_INITIATIVES } from './data/seedData';
 import {
+  ComputedInitiative,
   DEFAULT_SHEET_NAMES,
   DensityMode,
+  InitiativeAnnotationPatch,
   InitiativeRow,
   OptionalColumnKey,
   SHEET2_GATES,
@@ -239,6 +243,13 @@ export function App() {
   const [dataModalOpen, setDataModalOpen] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    detail?: string;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(() => {
     try {
@@ -622,24 +633,7 @@ export function App() {
     }
   };
 
-  const handleUpdateAnnotations = (
-    id: string,
-    patch: Partial<
-      Pick<
-        InitiativeRow,
-        | 'currentStage'
-        | 'status'
-        | 'plannedEndRaw'
-        | 'actualEndRaw'
-        | 'devEffort'
-        | 'lastUpdate'
-        | 'nextMilestoneDateRaw'
-        | 'blockerRaw'
-        | 'callNotes'
-        | 'remarksRaw'
-      >
-    > & { newRemarkLine?: string }
-  ) => {
+  const handleUpdateAnnotations = (id: string, patch: InitiativeAnnotationPatch) => {
     setRawInitiatives((prev) =>
       prev.map((row) => {
         if (row.id !== id) return row;
@@ -649,8 +643,13 @@ export function App() {
           : baseRemarks;
         return {
           ...row,
+          initiativeName:
+            patch.initiativeName !== undefined ? patch.initiativeName : row.initiativeName,
+          ownerOrProject:
+            patch.ownerOrProject !== undefined ? patch.ownerOrProject : row.ownerOrProject,
           currentStage: patch.currentStage !== undefined ? patch.currentStage : row.currentStage,
           status: patch.status !== undefined ? patch.status : row.status,
+          startDateRaw: patch.startDateRaw !== undefined ? patch.startDateRaw : row.startDateRaw,
           plannedEndRaw: patch.plannedEndRaw !== undefined ? patch.plannedEndRaw : row.plannedEndRaw,
           actualEndRaw: patch.actualEndRaw !== undefined ? patch.actualEndRaw : row.actualEndRaw,
           devEffort: patch.devEffort !== undefined ? patch.devEffort : row.devEffort,
@@ -666,6 +665,79 @@ export function App() {
       })
     );
     setHasLocalEdits(true);
+  };
+
+  const handleDeleteInitiative = (id: string, label?: string) => {
+    setRawInitiatives((prev) => prev.filter((r) => r.id !== id));
+    setHiddenIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setSelectedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setExpandedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    if (selectedInitiativeId === id) {
+      setSelectedInitiativeId(null);
+    }
+    setHasLocalEdits(true);
+    if (label) {
+      setImportNotice(`Deleted "${label}" from the dashboard.`);
+    }
+  };
+
+  const requestDeleteItem = (item: ComputedInitiative) => {
+    setPendingConfirm({
+      title: 'Delete Initiative?',
+      message: `Are you sure you want to permanently remove this initiative from the dashboard?`,
+      detail: `Sr #${item.srNo} — ${item.initiativeName}`,
+      confirmLabel: 'Delete Initiative',
+      onConfirm: () => {
+        setPendingConfirm(null);
+        handleDeleteInitiative(item.id, item.initiativeName);
+      },
+    });
+  };
+
+  const requestBulkDeleteSelected = () => {
+    if (selectedIds.size === 0) return;
+    const idsToDelete = new Set(selectedIds);
+    const count = idsToDelete.size;
+    setPendingConfirm({
+      title: 'Delete Selected Initiatives?',
+      message: `Are you sure you want to permanently delete ${count} selected initiative${count === 1 ? '' : 's'} from the dashboard?`,
+      confirmLabel: `Delete (${count})`,
+      onConfirm: () => {
+        setRawInitiatives((prev) => prev.filter((r) => !idsToDelete.has(r.id)));
+        setHiddenIds((prev) => {
+          const next = new Set(prev);
+          idsToDelete.forEach((id) => next.delete(id));
+          return next;
+        });
+        setExpandedIds((prev) => {
+          const next = new Set(prev);
+          idsToDelete.forEach((id) => next.delete(id));
+          return next;
+        });
+        if (selectedInitiativeId && idsToDelete.has(selectedInitiativeId)) {
+          setSelectedInitiativeId(null);
+        }
+        setSelectedIds(new Set());
+        setHasLocalEdits(true);
+        setPendingConfirm(null);
+        setImportNotice(`Deleted ${count} selected initiative${count === 1 ? '' : 's'}.`);
+      },
+    });
   };
 
   const handleApplyImportedData = (
@@ -1420,16 +1492,26 @@ export function App() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                 {selectedIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleBulkHideSelected}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Hide Selected ({selectedIds.size})
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleBulkHideSelected}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+                    >
+                      <EyeOff className="h-3.5 w-3.5" />
+                      Hide Selected ({selectedIds.size})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={requestBulkDeleteSelected}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete Selected ({selectedIds.size})
+                    </button>
+                  </>
                 )}
                 <span>
                   Showing <strong className="text-slate-800 dark:text-slate-100">{filteredVisibleItems.length}</strong> of{' '}
@@ -1444,6 +1526,8 @@ export function App() {
         {viewMode === 'table' && (
           <TrackerTable
             items={filteredVisibleItems}
+            allCountInSheet={(sheet) => rawInitiatives.filter((r) => r.sheet === sheet).length}
+            activeSheetMode={sheetMode}
             density={density}
             visibleColumns={visibleColumns}
             expandedIds={expandedIds}
@@ -1453,6 +1537,11 @@ export function App() {
             onToggleSelect={handleToggleSelect}
             onToggleSelectAll={handleToggleSelectAll}
             onHideItem={handleHideItem}
+            onDeleteItem={requestDeleteItem}
+            onRenameInitiative={(id, newName) =>
+              handleUpdateAnnotations(id, { initiativeName: newName })
+            }
+            onAddInitiative={handleAddInitiative}
             onSelectInitiative={(item) => setSelectedInitiativeId(item.id)}
             sortColumn={sortColumn}
             sortDirection={sortDirection}
@@ -1468,6 +1557,7 @@ export function App() {
             items={filteredVisibleItems}
             onSelectInitiative={(item) => setSelectedInitiativeId(item.id)}
             onHideItem={handleHideItem}
+            onDeleteItem={requestDeleteItem}
             presentationMode={presentationMode}
             sheetNames={sheetNames}
           />
@@ -1479,6 +1569,7 @@ export function App() {
             onSelectInitiative={(item) => setSelectedInitiativeId(item.id)}
             onPromoteDependencyToBlocker={handlePromoteDependency}
             onHideItem={handleHideItem}
+            onDeleteItem={requestDeleteItem}
             presentationMode={presentationMode}
             sheetNames={sheetNames}
           />
@@ -1542,8 +1633,23 @@ export function App() {
         onClose={() => setSelectedInitiativeId(null)}
         onUpdateAnnotations={handleUpdateAnnotations}
         onHideItem={handleHideItem}
+        onDeleteItem={(id) => {
+          const target = rawInitiatives.find((r) => r.id === id);
+          handleDeleteInitiative(id, target?.initiativeName);
+        }}
         presentationMode={presentationMode}
         sheetNames={sheetNames}
+      />
+
+      {/* Dashboard Delete Confirmation Dialog */}
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        title={pendingConfirm?.title ?? ''}
+        message={pendingConfirm?.message ?? ''}
+        detail={pendingConfirm?.detail}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        onConfirm={() => pendingConfirm?.onConfirm()}
+        onCancel={() => setPendingConfirm(null)}
       />
 
       {/* Persistent Hidden Items Manager Modal */}

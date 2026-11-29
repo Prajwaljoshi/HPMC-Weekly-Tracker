@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertOctagon,
   Calendar,
@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import {
   ComputedInitiative,
-  InitiativeRow,
+  InitiativeAnnotationPatch,
   SHEET2_GATES,
   SheetNamesConfig,
   StageType,
@@ -30,29 +30,22 @@ import {
   getStageStyles,
   getStatusStyles,
 } from '../utils/styles';
+import { ConfirmDialog } from './ConfirmDialog';
+
+interface PendingConfirm {
+  title: string;
+  message: string;
+  detail?: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+}
 
 interface InitiativeDrawerProps {
   item: ComputedInitiative | null;
   onClose: () => void;
-  onUpdateAnnotations: (
-    id: string,
-    patch: Partial<
-      Pick<
-        InitiativeRow,
-        | 'currentStage'
-        | 'status'
-        | 'plannedEndRaw'
-        | 'actualEndRaw'
-        | 'devEffort'
-        | 'lastUpdate'
-        | 'nextMilestoneDateRaw'
-        | 'blockerRaw'
-        | 'callNotes'
-        | 'remarksRaw'
-      >
-    > & { newRemarkLine?: string }
-  ) => void;
+  onUpdateAnnotations: (id: string, patch: InitiativeAnnotationPatch) => void;
   onHideItem: (id: string) => void;
+  onDeleteItem: (id: string) => void;
   presentationMode: boolean;
   sheetNames: SheetNamesConfig;
 }
@@ -62,12 +55,16 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
   onClose,
   onUpdateAnnotations,
   onHideItem,
+  onDeleteItem,
   presentationMode,
   sheetNames,
 }) => {
   const [editMode, setEditMode] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
   const [stageDraft, setStageDraft] = useState<StageType>('Req Gathering');
   const [statusDraft, setStatusDraft] = useState<StatusType>('On Track');
+  const [startDateDraft, setStartDateDraft] = useState('');
   const [plannedEndDraft, setPlannedEndDraft] = useState('');
   const [actualEndDraft, setActualEndDraft] = useState('');
   const [devEffortDraft, setDevEffortDraft] = useState('');
@@ -81,23 +78,39 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
   const [remarkDateDraft, setRemarkDateDraft] = useState('');
   const [remarkTextDraft, setRemarkTextDraft] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
+
+  const prevItemIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (item) {
+    if (!item) {
+      prevItemIdRef.current = null;
+      setPendingConfirm(null);
+      return;
+    }
+    const isNewItem = prevItemIdRef.current !== item.id;
+    prevItemIdRef.current = item.id;
+
+    if (isNewItem) {
       setEditMode(false);
-      setStageDraft(item.currentStage);
-      setStatusDraft(item.status);
-      setPlannedEndDraft(item.plannedEndRaw);
-      setActualEndDraft(item.actualEndRaw);
-      setDevEffortDraft(item.devEffort);
-      setLastUpdateDraft(item.lastUpdate);
-      setNextMilestoneDraft(item.nextMilestoneDateRaw);
-      setBlockerDraft(item.blockerRaw);
-      setCallNotesDraft(item.callNotes);
+      setEditingName(false);
       setNewRemarkDraft('');
       setEditingRemarkId(null);
       setSavedNotice(false);
+      setPendingConfirm(null);
     }
+
+    setNameDraft(item.initiativeName);
+    setStageDraft(item.currentStage);
+    setStatusDraft(item.status);
+    setStartDateDraft(item.startDateRaw);
+    setPlannedEndDraft(item.plannedEndRaw);
+    setActualEndDraft(item.actualEndRaw);
+    setDevEffortDraft(item.devEffort);
+    setLastUpdateDraft(item.lastUpdate);
+    setNextMilestoneDraft(item.nextMilestoneDateRaw);
+    setBlockerDraft(item.blockerRaw);
+    setCallNotesDraft(item.callNotes);
   }, [item]);
 
   if (!item) return null;
@@ -120,6 +133,15 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
       })
       .filter(Boolean)
       .join('\n');
+
+  const handleSaveHeaderName = () => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed) return;
+    if (trimmed !== item.initiativeName) {
+      onUpdateAnnotations(item.id, { initiativeName: trimmed });
+    }
+    setEditingName(false);
+  };
 
   const handleAddSingleRemark = () => {
     const trimmed = newRemarkDraft.trim();
@@ -150,18 +172,68 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
     setEditingRemarkId(null);
   };
 
-  const handleDeleteRemark = (entryId: string) => {
-    const nextList = item.remarksList.filter((entry) => entry.id !== entryId);
-    onUpdateAnnotations(item.id, { remarksRaw: serializeRemarks(nextList) });
-    if (editingRemarkId === entryId) {
-      setEditingRemarkId(null);
-    }
+  const handleRequestDeleteRemark = (entry: { id: string; dateLabel: string; text: string }) => {
+    setPendingConfirm({
+      title: 'Delete Comment / Remark?',
+      message: 'Are you sure you want to delete this remark from the activity timeline?',
+      detail: `${entry.dateLabel}: ${entry.text}`,
+      confirmLabel: 'Delete Remark',
+      onConfirm: () => {
+        const nextList = item.remarksList.filter((r) => r.id !== entry.id);
+        onUpdateAnnotations(item.id, { remarksRaw: serializeRemarks(nextList) });
+        if (editingRemarkId === entry.id) {
+          setEditingRemarkId(null);
+        }
+        setPendingConfirm(null);
+      },
+    });
   };
 
-  const handleSave = () => {
+  const handleRequestDeleteField = (
+    fieldLabel: string,
+    currentDisplay: string,
+    patch: InitiativeAnnotationPatch,
+    clearLocalDraft?: () => void
+  ) => {
+    setPendingConfirm({
+      title: `Delete ${fieldLabel}?`,
+      message: `Are you sure you want to delete "${fieldLabel}" from "${item.initiativeName}"?`,
+      detail: currentDisplay,
+      confirmLabel: `Delete ${fieldLabel}`,
+      onConfirm: () => {
+        onUpdateAnnotations(item.id, patch);
+        clearLocalDraft?.();
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const handleRequestDeletePlannedRevision = (idx: number, formattedLabel: string) => {
+    const tokens = item.plannedEndRaw
+      .split(/\r?\n|→|->/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const nextRaw = tokens.filter((_, i) => i !== idx).join('\n');
+    setPendingConfirm({
+      title: 'Delete Planned End Date?',
+      message: `Are you sure you want to remove "${formattedLabel}" from the planned end date history?`,
+      detail: `Planned End revision: ${formattedLabel}`,
+      confirmLabel: 'Delete Date',
+      onConfirm: () => {
+        onUpdateAnnotations(item.id, { plannedEndRaw: nextRaw });
+        setPlannedEndDraft(nextRaw);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const commitSave = () => {
+    const cleanedName = nameDraft.trim() || item.initiativeName;
     onUpdateAnnotations(item.id, {
+      initiativeName: cleanedName,
       currentStage: stageDraft,
       status: statusDraft,
+      startDateRaw: startDateDraft,
       plannedEndRaw: plannedEndDraft,
       actualEndRaw: actualEndDraft,
       devEffort: devEffortDraft,
@@ -173,8 +245,36 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
     });
     setNewRemarkDraft('');
     setEditMode(false);
+    setEditingName(false);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 1800);
+  };
+
+  const handleSave = () => {
+    const clearedFields: string[] = [];
+    if (item.startDateRaw.trim() && !startDateDraft.trim()) clearedFields.push('Start Date');
+    if (item.plannedEndRaw.trim() && !plannedEndDraft.trim()) clearedFields.push('Planned End Date');
+    if (item.actualEndRaw.trim() && !actualEndDraft.trim()) clearedFields.push('Actual End Date');
+    if (item.nextMilestoneDateRaw.trim() && !nextMilestoneDraft.trim()) {
+      clearedFields.push('Next Milestone Date');
+    }
+    if (item.blockerRaw.trim() && !blockerDraft.trim()) clearedFields.push('Blocker Note');
+    if (item.callNotes.trim() && !callNotesDraft.trim()) clearedFields.push('Leadership Call Notes');
+
+    if (clearedFields.length > 0) {
+      setPendingConfirm({
+        title: 'Confirm Deletion of Cleared Fields?',
+        message: `You cleared existing data that will be permanently deleted on save: ${clearedFields.join(', ')}.`,
+        confirmLabel: 'Confirm & Save',
+        onConfirm: () => {
+          setPendingConfirm(null);
+          commitSave();
+        },
+      });
+      return;
+    }
+
+    commitSave();
   };
 
   return (
@@ -183,7 +283,7 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
         {/* Header */}
         <div className="border-b border-slate-200 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                   Sr #{item.srNo}
@@ -203,9 +303,81 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                   {statusStyle.label}
                 </span>
               </div>
-              <h2 className="mt-2 font-display text-lg font-bold text-slate-900 dark:text-white">
-                {item.initiativeName}
-              </h2>
+
+              {editingName && !presentationMode ? (
+                <div className="mt-2 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveHeaderName();
+                      }
+                      if (e.key === 'Escape') {
+                        setNameDraft(item.initiativeName);
+                        setEditingName(false);
+                      }
+                    }}
+                    autoFocus
+                    aria-label="Initiative Name"
+                    className="min-w-0 flex-1 rounded-lg border border-indigo-300 bg-white px-2.5 py-1 font-display text-base font-bold text-slate-900 focus:border-indigo-500 focus:outline-hidden dark:border-indigo-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveHeaderName}
+                    disabled={!nameDraft.trim()}
+                    title="Save initiative name"
+                    className="rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-700 disabled:opacity-40"
+                  >
+                    <Check className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameDraft(item.initiativeName);
+                      setEditingName(false);
+                    }}
+                    title="Cancel"
+                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="group/title mt-2 flex items-center gap-1.5">
+                  <h2
+                    onClick={() => {
+                      if (!presentationMode) {
+                        setNameDraft(item.initiativeName);
+                        setEditingName(true);
+                      }
+                    }}
+                    title={presentationMode ? undefined : 'Click to edit initiative name'}
+                    className={`font-display text-lg font-bold text-slate-900 dark:text-white ${
+                      presentationMode ? '' : 'cursor-pointer hover:text-indigo-700 dark:hover:text-indigo-300'
+                    }`}
+                  >
+                    {item.initiativeName}
+                  </h2>
+                  {!presentationMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNameDraft(item.initiativeName);
+                        setEditingName(true);
+                      }}
+                      title="Edit initiative name"
+                      aria-label="Edit initiative name"
+                      className="rounded p-1 text-slate-400 opacity-70 transition-opacity group-hover/title:opacity-100 hover:bg-slate-200/70 hover:text-indigo-600 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 Project / Task-Owner:{' '}
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
@@ -232,13 +404,13 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
               </p>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {!presentationMode && (
                 <>
                   <button
                     type="button"
                     onClick={() => setEditMode((e) => !e)}
-                    title="Edit Stage, Status & Dates"
+                    title="Edit Name, Stage, Status & Dates"
                     className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
                       editMode
                         ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
@@ -259,6 +431,25 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                   >
                     <EyeOff className="h-4 w-4" />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPendingConfirm({
+                        title: 'Delete Initiative?',
+                        message: `Are you sure you want to permanently remove "${item.initiativeName}" (Sr #${item.srNo}) from the dashboard?`,
+                        confirmLabel: 'Delete Initiative',
+                        onConfirm: () => {
+                          setPendingConfirm(null);
+                          onDeleteItem(item.id);
+                          onClose();
+                        },
+                      })
+                    }
+                    title="Delete initiative from dashboard"
+                    className="rounded-lg border border-slate-200 bg-white p-2 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-rose-800 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </>
               )}
               <button
@@ -278,7 +469,19 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
           {editMode && !presentationMode && (
             <div className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
               <div className="text-xs font-bold tracking-wide text-indigo-900 uppercase dark:text-indigo-300">
-                Update Initiative Status &amp; Dates
+                Update Initiative Details, Status &amp; Dates
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                  Initiative Name
+                </label>
+                <input
+                  type="text"
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder="Enter initiative name"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div>
@@ -314,9 +517,59 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    Actual End Date
-                  </label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Start Date
+                    </label>
+                    {startDateDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRequestDeleteField(
+                            'Start Date',
+                            startDateDraft,
+                            { startDateRaw: '' },
+                            () => setStartDateDraft('')
+                          )
+                        }
+                        title="Delete Start Date"
+                        className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={startDateDraft}
+                    onChange={(e) => setStartDateDraft(e.target.value)}
+                    placeholder="e.g., 16-Nov-26"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Actual End Date
+                    </label>
+                    {actualEndDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRequestDeleteField(
+                            'Actual End Date',
+                            actualEndDraft,
+                            { actualEndRaw: '' },
+                            () => setActualEndDraft('')
+                          )
+                        }
+                        title="Delete Actual End Date"
+                        className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={actualEndDraft}
@@ -349,10 +602,29 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                    Next Milestone Date
-                  </label>
+                <div className="sm:col-span-3">
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Next Milestone Date
+                    </label>
+                    {nextMilestoneDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRequestDeleteField(
+                            'Next Milestone Date',
+                            nextMilestoneDraft,
+                            { nextMilestoneDateRaw: '' },
+                            () => setNextMilestoneDraft('')
+                          )
+                        }
+                        title="Delete Next Milestone Date"
+                        className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={nextMilestoneDraft}
@@ -363,9 +635,28 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  Planned End Date History (put one date per line to track revisions)
-                </label>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                    Planned End Date History (put one date per line to track revisions)
+                  </label>
+                  {plannedEndDraft.trim() && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleRequestDeleteField(
+                          'Planned End Date History',
+                          plannedEndDraft,
+                          { plannedEndRaw: '' },
+                          () => setPlannedEndDraft('')
+                        )
+                      }
+                      title="Delete Planned End Dates"
+                      className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
                 <textarea
                   rows={2}
                   value={plannedEndDraft}
@@ -378,25 +669,84 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
 
           {/* Key Dates */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Start Date
+            <div className="group/date relative rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between gap-1">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Start Date
+                </div>
+                {!presentationMode && item.startDateRaw.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDeleteField(
+                        'Start Date',
+                        item.startParsed.formatted,
+                        { startDateRaw: '' },
+                        () => setStartDateDraft('')
+                      )
+                    }
+                    title="Delete Start Date"
+                    className="rounded p-0.5 text-slate-400 opacity-0 transition-opacity group-hover/date:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </div>
               <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-white">
                 {item.startParsed.formatted}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Planned End
+
+            <div className="group/date relative rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between gap-1">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Planned End
+                </div>
+                {!presentationMode && item.plannedEndRaw.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDeleteField(
+                        'Planned End Date',
+                        item.plannedInfo.latestFormatted,
+                        { plannedEndRaw: '' },
+                        () => setPlannedEndDraft('')
+                      )
+                    }
+                    title="Delete Planned End Date"
+                    className="rounded p-0.5 text-slate-400 opacity-0 transition-opacity group-hover/date:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </div>
               <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-white">
                 {item.plannedInfo.latestFormatted}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Actual End
+
+            <div className="group/date relative rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between gap-1">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Actual End
+                </div>
+                {!presentationMode && item.actualEndRaw.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDeleteField(
+                        'Actual End Date',
+                        item.actualParsed.formatted,
+                        { actualEndRaw: '' },
+                        () => setActualEndDraft('')
+                      )
+                    }
+                    title="Delete Actual End Date"
+                    className="rounded p-0.5 text-slate-400 opacity-0 transition-opacity group-hover/date:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </div>
               <div className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-slate-900 tabular-nums dark:text-white">
                 <span>{item.actualParsed.formatted}</span>
@@ -415,9 +765,29 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                 )}
               </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
-                Next Milestone
+
+            <div className="group/date relative rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+              <div className="flex items-center justify-between gap-1">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase dark:text-slate-400">
+                  Next Milestone
+                </div>
+                {!presentationMode && item.nextMilestoneDateRaw.trim() && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDeleteField(
+                        'Next Milestone Date',
+                        item.nextMilestoneParsed.formatted,
+                        { nextMilestoneDateRaw: '' },
+                        () => setNextMilestoneDraft('')
+                      )
+                    }
+                    title="Delete Next Milestone Date"
+                    className="rounded p-0.5 text-slate-400 opacity-0 transition-opacity group-hover/date:opacity-100 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
               </div>
               <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-white">
                 {item.nextMilestoneParsed.formatted}
@@ -433,24 +803,43 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
           {/* Pinned Blocker & Call Notes */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-4 dark:border-rose-900/60 dark:bg-rose-950/20">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-rose-900 uppercase dark:text-rose-300">
                   <AlertOctagon className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                   Blocker (with Owner)
                 </h3>
-                {item.inferredDependency && !blockerDraft && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setBlockerDraft(
-                        `${item.inferredDependency?.owner || 'Owner'}: ${item.inferredDependency?.summary}`
-                      )
-                    }
-                    className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
-                  >
-                    Use Remark Dependency
-                  </button>
-                )}
+                <div className="flex items-center gap-1">
+                  {item.inferredDependency && !blockerDraft && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBlockerDraft(
+                          `${item.inferredDependency?.owner || 'Owner'}: ${item.inferredDependency?.summary}`
+                        )
+                      }
+                      className="rounded border border-amber-300 bg-white px-2 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-50 dark:border-amber-700 dark:bg-slate-800 dark:text-amber-300 dark:hover:bg-slate-700"
+                    >
+                      Use Remark Dependency
+                    </button>
+                  )}
+                  {!presentationMode && (blockerDraft.trim() || item.blockerRaw.trim()) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleRequestDeleteField(
+                          'Blocker Note',
+                          blockerDraft.trim() || item.blockerRaw,
+                          { blockerRaw: '' },
+                          () => setBlockerDraft('')
+                        )
+                      }
+                      title="Delete blocker note"
+                      className="rounded p-1 text-rose-400 hover:bg-rose-100 hover:text-rose-700 dark:hover:bg-rose-950 dark:hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
               {presentationMode ? (
                 <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
@@ -468,10 +857,29 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
             </div>
 
             <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/20">
-              <h3 className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-indigo-900 uppercase dark:text-indigo-300">
-                <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                Leadership Call Notes
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-indigo-900 uppercase dark:text-indigo-300">
+                  <FileText className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  Leadership Call Notes
+                </h3>
+                {!presentationMode && (callNotesDraft.trim() || item.callNotes.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleRequestDeleteField(
+                        'Leadership Call Notes',
+                        callNotesDraft.trim() || item.callNotes,
+                        { callNotes: '' },
+                        () => setCallNotesDraft('')
+                      )
+                    }
+                    title="Delete leadership call notes"
+                    className="rounded p-1 text-indigo-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
               {presentationMode ? (
                 <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                   {item.callNotes || 'No call notes captured.'}
@@ -508,13 +916,23 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                   return (
                     <React.Fragment key={`${h.raw}-${idx}`}>
                       <span
-                        className={`rounded-md border px-2.5 py-1 text-xs font-semibold tabular-nums ${
+                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold tabular-nums ${
                           isLatest
                             ? 'border-indigo-300 bg-indigo-50 text-indigo-900 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200'
                             : 'border-slate-200 bg-white text-slate-500 line-through dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
                         }`}
                       >
-                        {h.formatted}
+                        <span>{h.formatted}</span>
+                        {!presentationMode && (
+                          <button
+                            type="button"
+                            onClick={() => handleRequestDeletePlannedRevision(idx, h.formatted)}
+                            title={`Delete planned date ${h.formatted}`}
+                            className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-rose-100 hover:text-rose-600 dark:hover:bg-rose-950 dark:hover:text-rose-400"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                       </span>
                       {!isLatest && <span className="text-xs text-slate-400">→</span>}
                     </React.Fragment>
@@ -771,7 +1189,7 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteRemark(entry.id)}
+                                  onClick={() => handleRequestDeleteRemark(entry)}
                                   title="Delete remark"
                                   className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                                 >
@@ -817,6 +1235,16 @@ export const InitiativeDrawer: React.FC<InitiativeDrawerProps> = ({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        title={pendingConfirm?.title ?? ''}
+        message={pendingConfirm?.message ?? ''}
+        detail={pendingConfirm?.detail}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        onConfirm={() => pendingConfirm?.onConfirm()}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 };

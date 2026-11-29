@@ -195,3 +195,22 @@ export const DEFAULT_SHEET_NAMES: SheetNamesConfig = {
   product: 'Product & Engineering Tracker',
   bsg: 'Business Solutions / BSG Tracker',
 };
+
+export type InitiativeAnnotationPatch = Partial<
+  Pick<
+    InitiativeRow,
+    | 'initiativeName'
+    | 'ownerOrProject'
+    | 'currentStage'
+    | 'status'
+    | 'startDateRaw'
+    | 'plannedEndRaw'
+    | 'actualEndRaw'
+    | 'devEffort'
+    | 'lastUpdate'
+    | 'nextMilestoneDateRaw'
+    | 'blockerRaw'
+    | 'callNotes'
+    | 'remarksRaw'
+  >
+> & { newRemarkLine?: string };

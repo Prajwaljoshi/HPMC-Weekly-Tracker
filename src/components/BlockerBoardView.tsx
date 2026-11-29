@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   EyeOff,
   MessageSquareWarning,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { ComputedInitiative, SheetNamesConfig } from '../types/tracker';
@@ -15,6 +16,7 @@ interface BlockerBoardViewProps {
   onSelectInitiative: (item: ComputedInitiative) => void;
   onPromoteDependencyToBlocker: (id: string, blockerText: string) => void;
   onHideItem: (id: string) => void;
+  onDeleteItem: (item: ComputedInitiative) => void;
   presentationMode: boolean;
   sheetNames: SheetNamesConfig;
 }
@@ -24,6 +26,7 @@ export const BlockerBoardView: React.FC<BlockerBoardViewProps> = ({
   onSelectInitiative,
   onPromoteDependencyToBlocker,
   onHideItem,
+  onDeleteItem,
   presentationMode,
   sheetNames,
 }) => {
@@ -66,14 +69,24 @@ export const BlockerBoardView: React.FC<BlockerBoardViewProps> = ({
           </div>
 
           {!presentationMode && (
-            <button
-              type="button"
-              onClick={() => onHideItem(item.id)}
-              title="Hide item"
-              className="rounded p-1 text-slate-400 opacity-0 group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+              <button
+                type="button"
+                onClick={() => onHideItem(item.id)}
+                title="Hide item"
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <EyeOff className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteItem(item)}
+                title="Delete initiative"
+                className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           )}
         </div>
 
